@@ -10,6 +10,8 @@ requires-python = ">=3.15"
 dependencies = [
     "openpyxl>=3.1.5",
     "pandas>=3.1.2",
+    "polars>=2.2.0",
+    "pydantic>=2.14.4",
 ]
 
 [project.scripts]
