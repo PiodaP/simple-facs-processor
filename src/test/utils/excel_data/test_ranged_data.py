@@ -1,4 +1,5 @@
-# ruff: noqa: INP001, PLR2004, S101
+"""Tests for ``RangedWorksheetData`` validation, ranges, merging, and styling."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime, time
@@ -11,17 +12,11 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
-from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl import Workbook
+from openpyxl.styles import Font
 from pydantic import ValidationError
 
-from simple_facs_processor.utils.pioda_excel.workbook_operation import (
-    ExcelDataSheet,
-    FACSDataWorkbook,
-    Range,
-    RangedDataOverlappingWarning,
-    RangedWorksheetData,
-)
+from simple_facs_processor.utils.excel_data import Range, RangedWorksheetData
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -33,11 +28,6 @@ if TYPE_CHECKING:
 def _merged_ranges(ws: Worksheet) -> set[str]:
     ranges = cast("Iterable[Any]", ws.merged_cells.ranges)
     return {str(cell_range) for cell_range in ranges}
-
-
-# ---------------------------------------------------------------------------
-# RangedWorksheetData: construction, validation, stylizer setters & factories
-# ---------------------------------------------------------------------------
 
 
 def test_ranged_data_basic_construction_frozen_and_stylizer_setters() -> None:
@@ -54,11 +44,9 @@ def test_ranged_data_basic_construction_frozen_and_stylizer_setters() -> None:
     assert rd.write_with_row_index is None
     assert rd.merge_index is None
 
-    # Regular fields remain frozen
     with pytest.raises(ValidationError):
         rd.start_row = 5
 
-    # Public setters work for all 3 default cell stylizers
     def custom_style(cell: Cell) -> None:
         cell.font = Font(bold=True)
 
@@ -235,11 +223,6 @@ def test_coerce_dataframe_via_constructor_still_works() -> None:
     assert rd_pl.data == ((5, 6),)
 
 
-# ---------------------------------------------------------------------------
-# RangedWorksheetData: dimension, coordinate & range properties
-# ---------------------------------------------------------------------------
-
-
 def test_range_properties_single_level_indexes() -> None:
     rd = RangedWorksheetData(
         start_row=3,
@@ -342,11 +325,6 @@ def test_range_properties_empty_data_and_empty_rows() -> None:
     assert empty_rows.row_index_range == Range(2, 3, 3, 3)
     assert empty_rows.data_range is None
     assert empty_rows.occupied_cell_coords == ("C2", "C3")
-
-
-# ---------------------------------------------------------------------------
-# RangedWorksheetData.write: index merging, sanitization & overlap unmerging
-# ---------------------------------------------------------------------------
 
 
 def test_write_merge_index_four_levels_different_leaves() -> None:
@@ -521,11 +499,11 @@ def test_write_sanitizes_tz_aware_datetimes_na_nan_and_unsupported_types() -> No
 
 
 def test_write_unmerges_and_remerges_overlapped_horizontal_and_vertical_cells() -> None:
-    # 1. Horizontal merge A1:E1 overlapped on right (D1:E1) -> re-merges A1:C1
     wb = Workbook()
     ws = wb.active
     assert ws is not None
 
+    # Horizontal merge A1:E1 overlapped on right (D1:E1) -> re-merges A1:C1
     RangedWorksheetData(
         start_row=1,
         start_col=1,
@@ -540,25 +518,21 @@ def test_write_unmerges_and_remerges_overlapped_horizontal_and_vertical_cells() 
     ).write(ws)
     assert _merged_ranges(ws) == {"A1:E1"}
 
-    RangedWorksheetData(
-        start_row=1,
-        start_col=4,
-        data=((99, 100),),
-    ).write(ws)
+    RangedWorksheetData(start_row=1, start_col=4, data=((99, 100),)).write(ws)
     assert _merged_ranges(ws) == {"A1:C1"}
     assert ws["A1"].value == "Grp"
     assert ws["C1"].border.right.style == "thin"
     assert ws["D1"].value == 99
     assert ws["E1"].value == 100
 
-    # 2. Horizontal merge A1:C1 overlapped in the middle (B1) -> A1 and C1 unmerged
+    # Middle overlap (B1) splits A1:C1 into unmerged A1 and C1
     RangedWorksheetData(start_row=1, start_col=2, data=((77,),)).write(ws)
     assert _merged_ranges(ws) == set()
     assert ws["A1"].value == "Grp"
     assert ws["B1"].value == 77
     assert ws["C1"].value == "Grp"
 
-    # 3. Vertical merge A5:A9 overlapped on bottom (A8:A9) -> re-merges A5:A7
+    # Vertical merge A5:A9 overlapped on bottom (A8:A9) -> re-merges A5:A7
     RangedWorksheetData(
         start_row=5,
         start_col=1,
@@ -567,18 +541,14 @@ def test_write_unmerges_and_remerges_overlapped_horizontal_and_vertical_cells() 
     ).write(ws)
     assert "A5:A9" in _merged_ranges(ws)
 
-    RangedWorksheetData(
-        start_row=8,
-        start_col=1,
-        data=((88,), (89,)),
-    ).write(ws)
+    RangedWorksheetData(start_row=8, start_col=1, data=((88,), (89,))).write(ws)
     assert "A5:A7" in _merged_ranges(ws)
     assert "A5:A9" not in _merged_ranges(ws)
     assert ws["A5"].value == "RowGrp"
     assert ws["A8"].value == 88
     assert ws["A9"].value == 89
 
-    # 4. Left-side overlap on horizontal merge A12:D12 overlapped at A12:B12 -> C12:D12
+    # Left-side overlap on A12:D12 at A12:B12 -> re-merges C12:D12
     RangedWorksheetData(
         start_row=12,
         start_col=1,
@@ -631,336 +601,3 @@ def test_write_default_cell_borders_and_merged_outer_border_sync() -> None:
             ) == ("thin", "thin", "thin", "thin")
 
     assert ws["B2"].border.left.style is None
-
-
-# ---------------------------------------------------------------------------
-# Styling hierarchy & sheet-level callable executed once before lower level
-# ---------------------------------------------------------------------------
-
-
-def test_styling_hierarchy_sheet_called_once_before_ranged_and_custom() -> None:
-    execution_order: list[str] = []
-
-    def sheet_mod(ws: Worksheet) -> None:
-        execution_order.append("sheet")
-        red = Side(style="medium", color="FF0000")
-        for row in ws.iter_rows():
-            for cell in row:
-                cell.font = Font(name="SheetFont")
-                cell.fill = PatternFill("solid", fgColor="EEEEEE")
-                cell.border = Border(left=red, right=red, top=red, bottom=red)
-
-    def ranged_data_stylizer(cell: Cell) -> None:
-        execution_order.append(f"ranged_data:{cell.coordinate}")
-        cell.font = Font(name="RangedDataFont")
-
-    def ranged_col_stylizer(cell: Cell) -> None:
-        execution_order.append(f"ranged_col:{cell.coordinate}")
-        blue = Side(style="thick", color="0000FF")
-        cell.border = Border(left=blue, right=blue, top=blue, bottom=blue)
-
-    def custom_mod(
-        ws: Worksheet,
-        data_range: Range,
-        row_index_range: Range | None = None,
-        column_range: Range | None = None,
-    ) -> None:
-        _ = (row_index_range, column_range)
-        execution_order.append(f"custom:{data_range.start_row}")
-        ws.cell(row=data_range.start_row, column=data_range.start_col).font = Font(
-            name="CustomFinalFont"
-        )
-
-    rd1 = RangedWorksheetData(
-        start_row=1,
-        start_col=1,
-        data=((10, 20),),
-        columns=(("Top", "c1"), ("Top", "c2")),
-        row_index=("r1",),
-    )
-    rd1.default_data_cell_stylizer = ranged_data_stylizer
-    rd1.default_column_cell_stylizer = ranged_col_stylizer
-    rd1.default_row_index_cell_stylizer = None
-    rd1.add_modification_func(custom_mod)
-
-    rd2 = RangedWorksheetData(
-        start_row=6,
-        start_col=1,
-        data=((30,),),
-    )
-    rd2.default_data_cell_stylizer = None
-
-    sheet = ExcelDataSheet("hierarchy", 0, modification_callable=sheet_mod)
-    sheet.register_range(rd1)
-    sheet.register_range(rd2)
-
-    wb = Workbook()
-    ws = sheet.write(wb)
-
-    # Sheet-level modification callable runs ONCE, and FIRST before all lower levels
-    assert execution_order.count("sheet") == 1
-    assert execution_order[0] == "sheet"
-    assert execution_order[-1] == "custom:3"
-
-    # Patch 1 B3: fill from sheet, font overridden last by custom
-    assert ws["B3"].fill.fgColor.rgb == "00EEEEEE"
-    assert ws["B3"].font.name == "CustomFinalFont"
-
-    # Patch 1 C3: fill from sheet, font overridden by ranged_data_stylizer
-    assert ws["C3"].fill.fgColor.rgb == "00EEEEEE"
-    assert ws["C3"].font.name == "RangedDataFont"
-
-    # Patch 1 B1:C1 merged header: sheet font/fill preserved, blue border synced
-    assert ws["B1"].font.name == "SheetFont"
-    assert ws["B1"].fill.fgColor.rgb == "00EEEEEE"
-    assert ws["B1"].border.left.color.rgb == "000000FF"
-    assert ws["C1"].border.right.color.rgb == "000000FF"
-    assert ws["C1"].border.left.style is None
-
-    # Patch 1 A3 row_index: stylizer is None -> sheet style preserved
-    assert ws["A3"].font.name == "SheetFont"
-    assert ws["A3"].border.left.color.rgb == "00FF0000"
-
-    # Patch 2 A6 data: stylizer is None -> sheet style preserved
-    assert ws["A6"].value == 30
-    assert ws["A6"].font.name == "SheetFont"
-    assert ws["A6"].border.left.color.rgb == "00FF0000"
-
-
-# ---------------------------------------------------------------------------
-# ExcelDataSheet: guards, overlap handling & multi-patch
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "bad_name",
-    [
-        "",
-        "a" * 32,
-        "bad:name",
-        "bad\\name",
-        "bad/name",
-        "bad?name",
-        "bad*name",
-        "bad[name]",
-        "'leading",
-        "trailing'",
-    ],
-)
-def test_excel_data_sheet_rejects_invalid_sheet_names(bad_name: str) -> None:
-    with pytest.raises(ValueError, match="sheet name"):
-        ExcelDataSheet(bad_name)
-
-
-def test_excel_data_sheet_rejects_negative_sheet_index() -> None:
-    with pytest.raises(ValueError, match="non-negative"):
-        ExcelDataSheet("Valid", -1)
-
-
-def test_excel_data_sheet_overlap_warning_and_error() -> None:
-    sheet = ExcelDataSheet("overlap", 0)
-    rd1 = RangedWorksheetData(start_row=1, start_col=1, data=((1, 2), (3, 4)))
-    rd2 = RangedWorksheetData(start_row=2, start_col=2, data=((5, 6),))
-
-    sheet.register_range(rd1)
-
-    with pytest.raises(ValueError, match="Overlapping data range"):
-        sheet.register_range(rd2, raise_if_overlapping=True)
-
-    with pytest.warns(RangedDataOverlappingWarning):
-        sheet.register_range(rd2, warning_if_overlapping=True)
-
-
-def test_excel_data_sheet_multiple_patches_and_existing_sheet_reuse() -> None:
-    wb = Workbook()
-    existing = wb.active
-    assert existing is not None
-    existing.title = "Report"
-    existing["A1"] = "KeepMe"
-
-    sheet = ExcelDataSheet("Report", 0)
-    sheet.register_range(
-        RangedWorksheetData(
-            start_row=3,
-            start_col=1,
-            data=((1, 2),),
-            columns=("x", "y"),
-        )
-    )
-    sheet.register_range(
-        RangedWorksheetData(
-            start_row=3,
-            start_col=5,
-            data=((10, 20),),
-            columns=("p", "q"),
-        )
-    )
-
-    ws = sheet.write(wb)
-    assert ws is existing
-    assert ws["A1"].value == "KeepMe"
-    assert ws["A3"].value == "x"
-    assert ws["B4"].value == 2
-    assert ws["E3"].value == "p"
-    assert ws["F4"].value == 20
-
-
-# ---------------------------------------------------------------------------
-# 3-level option precedence: RangedWorksheetData > ExcelDataSheet > Workbook
-# ---------------------------------------------------------------------------
-
-
-def test_three_level_option_precedence_lower_always_wins(tmp_path: Path) -> None:
-    # Workbook disables everything: include_columns=False, include_row_index=False, merge_index=False
-    facs_wb = FACSDataWorkbook(
-        include_columns=False,
-        include_row_index=False,
-        merge_index=False,
-    )
-
-    # Sheet 1 leaves all options None -> inherits False from Workbook
-    s_inherit = ExcelDataSheet("InheritWB", 0)
-    s_inherit.register_range(
-        RangedWorksheetData(
-            start_row=1,
-            start_col=1,
-            data=((10, 20),),
-            columns=(("G", "a"), ("G", "b")),
-            row_index=("r1",),
-        )
-    )
-
-    # Sheet 2 overrides include_columns=True, leaves include_row_index=None, merge_index=None
-    # Patch A leaves all None -> gets columns=True (from Sheet), row_index=False (from WB), merge=False (from WB)
-    # Patch B explicitly sets write_with_row_index=True, merge_index=True -> Patch wins over Sheet & WB!
-    s_override = ExcelDataSheet(
-        "SheetOverrides",
-        1,
-        include_columns=True,
-    )
-    s_override.register_range(
-        RangedWorksheetData(
-            start_row=1,
-            start_col=1,
-            data=((1, 2),),
-            columns=(("G", "a"), ("G", "b")),
-            row_index=("r1",),
-        )
-    )
-    s_override.register_range(
-        RangedWorksheetData(
-            start_row=5,
-            start_col=1,
-            data=((3, 4),),
-            columns=(("G", "a"), ("G", "b")),
-            row_index=("r1",),
-            write_with_row_index=True,
-            merge_index=True,
-        )
-    )
-
-    facs_wb.register_sheet(s_inherit)
-    facs_wb.register_sheet(s_override)
-
-    out_path = tmp_path / "precedence.xlsx"
-    facs_wb.save(out_path)
-
-    loaded = load_workbook(out_path)
-    try:
-        # Sheet 1: no columns, no row_index -> data directly at A1:B1
-        ws1 = loaded["InheritWB"]
-        assert ws1["A1"].value == 10
-        assert ws1["B1"].value == 20
-        assert _merged_ranges(ws1) == set()
-
-        # Sheet 2 Patch A: columns=True (unmerged because WB merge=False), row_index=False
-        ws2 = loaded["SheetOverrides"]
-        assert ws2["A1"].value == "G"
-        assert ws2["B1"].value == "G"
-        assert ws2["A2"].value == "a"
-        assert ws2["B2"].value == "b"
-        assert ws2["A3"].value == 1
-        assert ws2["B3"].value == 2
-        assert "A1:B1" not in _merged_ranges(ws2)
-
-        # Sheet 2 Patch B: columns=True (merged B5:C5!), row_index=True (A7='r1'), data B7:C7
-        assert "B5:C5" in _merged_ranges(ws2)
-        assert ws2["B5"].value == "G"
-        assert ws2["A7"].value == "r1"
-        assert ws2["B7"].value == 3
-        assert ws2["C7"].value == 4
-    finally:
-        loaded.close()
-
-
-# ---------------------------------------------------------------------------
-# FACSDataWorkbook
-# ---------------------------------------------------------------------------
-
-
-def test_facs_workbook_rejects_duplicate_sheet_name_and_index() -> None:
-    wb = FACSDataWorkbook()
-    wb.register_sheet(ExcelDataSheet("Summary", 0))
-
-    with pytest.raises(ValueError, match="already registered"):
-        wb.register_sheet(ExcelDataSheet("Summary", 1))
-
-    with pytest.raises(ValueError, match="already occupied"):
-        wb.register_sheet(ExcelDataSheet("Details", 0))
-
-
-def test_facs_workbook_allows_multiple_unindexed_sheets() -> None:
-    wb = FACSDataWorkbook()
-    wb.register_sheet(ExcelDataSheet("First", None))
-    wb.register_sheet(ExcelDataSheet("Second", None))
-
-
-def test_facs_workbook_save_writes_valid_xlsx_creates_parents_and_orders_sheets(
-    tmp_path: Path,
-) -> None:
-    facs_wb = FACSDataWorkbook()
-
-    s_third = ExcelDataSheet("Third", 2)
-    s_third.register_range(
-        RangedWorksheetData(
-            start_row=1,
-            start_col=1,
-            data=((3, 4),),
-            columns=("c", "d"),
-        )
-    )
-    s_first = ExcelDataSheet("First", 0)
-    s_first.register_range(
-        RangedWorksheetData(
-            start_row=1,
-            start_col=1,
-            data=((1, 2),),
-            columns=(("G", "a"), ("G", "b")),
-        )
-    )
-    s_append = ExcelDataSheet("Append", None)
-    s_append.register_range(
-        RangedWorksheetData(
-            start_row=1,
-            start_col=1,
-            data=((9,),),
-        )
-    )
-
-    facs_wb.register_sheet(s_third)
-    facs_wb.register_sheet(s_first)
-    facs_wb.register_sheet(s_append)
-
-    out_path = tmp_path / "nested" / "dir" / "report.xlsx"
-    facs_wb.save(str(out_path))
-
-    loaded = load_workbook(out_path)
-    try:
-        assert loaded.sheetnames == ["First", "Third", "Append"]
-        assert loaded["First"]["A1"].value == "G"
-        assert loaded["First"]["A3"].value == 1
-        assert _merged_ranges(loaded["First"]) == {"A1:B1"}
-        assert loaded["Third"]["A2"].value == 3
-        assert loaded["Append"]["A1"].value == 9
-    finally:
-        loaded.close()
