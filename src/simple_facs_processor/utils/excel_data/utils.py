@@ -6,7 +6,6 @@ from datetime import datetime, time
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pandas as pd
-import polars as pl
 from openpyxl.cell.cell import Cell
 from openpyxl.styles.borders import Border, Side
 from openpyxl.worksheet.worksheet import Worksheet
@@ -34,7 +33,6 @@ def resolve_option(
     return default
 
 
-
 def convert_pandas_index(index: Any) -> tuple[RangedDataIndex, ...] | None:
     """Convert a pandas Index or MultiIndex into string/None tuple entries."""
     if len(index) == 0:
@@ -45,8 +43,6 @@ def convert_pandas_index(index: Any) -> tuple[RangedDataIndex, ...] | None:
             for item in index
         )
     return tuple(None if pd.isna(item) else str(item) for item in index)
-
-
 
 
 def get_index_depth(index: tuple[RangedDataIndex, ...] | None) -> int:
@@ -208,7 +204,12 @@ def subtract_range(merged: Range, overlap: Range) -> list[Range]:
     remainders: list[Range] = []
     if merged.start_row < overlap.start_row:
         remainders.append(
-            Range(merged.start_row, overlap.start_row - 1, merged.start_col, merged.end_col)
+            Range(
+                merged.start_row,
+                overlap.start_row - 1,
+                merged.start_col,
+                merged.end_col,
+            )
         )
     if overlap.end_row < merged.end_row:
         remainders.append(
@@ -262,7 +263,9 @@ def unmerge_overlapping_cells(ws: Worksheet, target: Range) -> None:
         )
 
         for rem in subtract_range(merged, target):
-            rem_cell = ws.cell(row=rem.start_row, column=rem.start_col, value=orig_value)
+            rem_cell = ws.cell(
+                row=rem.start_row, column=rem.start_col, value=orig_value
+            )
             if orig_snapshot is not None and isinstance(rem_cell, Cell):
                 copy_cell_style(orig_snapshot, rem_cell)
             if rem.end_row > rem.start_row or rem.end_col > rem.start_col:
