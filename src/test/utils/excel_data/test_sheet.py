@@ -133,13 +133,13 @@ def test_styling_hierarchy_sheet_called_once_before_ranged_and_custom() -> None:
         columns=(("Top", "c1"), ("Top", "c2")),
         row_index=("r1",),
     )
-    rd1.default_data_cell_stylizer = ranged_data_stylizer
-    rd1.default_column_cell_stylizer = ranged_col_stylizer
-    rd1.default_row_index_cell_stylizer = None
+    rd1.set_default_data_cell_stylizer(ranged_data_stylizer)
+    rd1.set_default_column_cell_stylizer(ranged_col_stylizer)
+    rd1.set_default_row_index_cell_stylizer(None)
     rd1.add_modification_func(custom_mod)
 
     rd2 = RangedWorksheetData(start_row=6, start_col=1, data=((30,),))
-    rd2.default_data_cell_stylizer = None
+    rd2.set_default_data_cell_stylizer(None)
 
     sheet = ExcelDataSheet("hierarchy", 0, modification_callable=sheet_mod)
     sheet.register_range(rd1)

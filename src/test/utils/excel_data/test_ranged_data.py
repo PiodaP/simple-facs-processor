@@ -50,9 +50,9 @@ def test_ranged_data_basic_construction_frozen_and_stylizer_setters() -> None:
     def custom_style(cell: Cell) -> None:
         cell.font = Font(bold=True)
 
-    rd.default_data_cell_stylizer = custom_style
-    rd.default_column_cell_stylizer = None
-    rd.default_row_index_cell_stylizer = custom_style
+    rd.set_default_data_cell_stylizer(custom_style)
+    rd.set_default_column_cell_stylizer(None)
+    rd.set_default_row_index_cell_stylizer(custom_style)
 
     assert rd.default_data_cell_stylizer is custom_style
     assert rd.default_column_cell_stylizer is None

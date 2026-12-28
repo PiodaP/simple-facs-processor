@@ -20,9 +20,6 @@ from simple_facs_processor.utils.excel_data.utils import (
     convert_pandas_index,
     get_index_depth,
     group_level_spans,
-    is_default_pandas_range_index,
-    is_pandas_dataframe,
-    is_polars_dataframe,
     make_index_span,
     resolve_option,
     sanitize_cell_value,
@@ -97,18 +94,16 @@ class RangedWorksheetData(BaseModel):
         write_with_columns: bool | None = None,
         write_with_row_index: bool | None = None,
         merge_index: bool | None = None,
+        include_df_columns: bool = True,
+        include_df_row_index: bool = True,
     ) -> RangedWorksheetData:
         """Create a ``RangedWorksheetData`` patch from a pandas DataFrame."""
-        row_index = (
-            None
-            if is_default_pandas_range_index(df.index)
-            else convert_pandas_index(df.index)
-        )
+        row_index = None if include_df_row_index else convert_pandas_index(df.index)
         return cls(
             start_row=start_row,
             start_col=start_col,
             data=tuple(df.itertuples(index=False, name=None)),
-            columns=convert_pandas_index(df.columns),
+            columns=convert_pandas_index(df.columns) if include_df_columns else None,
             row_index=row_index,
             write_with_columns=write_with_columns,
             write_with_row_index=write_with_row_index,
@@ -116,7 +111,7 @@ class RangedWorksheetData(BaseModel):
         )
 
     @classmethod
-    def from_polars(
+    def from_polars(  # noqa: PLR0913
         cls,
         df: pl.DataFrame,
         *,
@@ -124,9 +119,14 @@ class RangedWorksheetData(BaseModel):
         start_col: int = 1,
         write_with_columns: bool | None = None,
         merge_index: bool | None = None,
+        include_columns: bool = True,
     ) -> RangedWorksheetData:
         """Create a ``RangedWorksheetData`` patch from a polars DataFrame."""
-        columns = tuple(str(col) for col in df.columns) if df.columns else None
+        columns = (
+            tuple(str(col) for col in df.columns)
+            if df.columns and include_columns
+            else None
+        )
         return cls(
             start_row=start_row,
             start_col=start_col,
@@ -137,37 +137,6 @@ class RangedWorksheetData(BaseModel):
             write_with_row_index=None,
             merge_index=merge_index,
         )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _coerce_dataframe_input(cls, values: Any) -> Any:
-        if not isinstance(values, dict):
-            return values
-
-        raw_data = values.get("data")
-        if is_pandas_dataframe(raw_data):
-            updated = dict(values)
-            updated["data"] = tuple(raw_data.itertuples(index=False, name=None))
-            if "columns" not in updated:
-                updated["columns"] = convert_pandas_index(raw_data.columns)
-            if "row_index" not in updated and not is_default_pandas_range_index(
-                raw_data.index
-            ):
-                updated["row_index"] = convert_pandas_index(raw_data.index)
-            return updated
-
-        if is_polars_dataframe(raw_data):
-            updated = dict(values)
-            updated["data"] = tuple(raw_data.rows())
-            if "columns" not in updated:
-                updated["columns"] = (
-                    tuple(str(col) for col in raw_data.columns)
-                    if raw_data.columns
-                    else None
-                )
-            return updated
-
-        return values
 
     @model_validator(mode="after")
     def _validate_dimensions(self) -> RangedWorksheetData:
@@ -204,8 +173,9 @@ class RangedWorksheetData(BaseModel):
         """Per-cell stylizer applied to data cells (or ``None`` to skip)."""
         return self._default_data_cell_stylizer
 
-    @default_data_cell_stylizer.setter
-    def default_data_cell_stylizer(self, stylizer: DefaultCellStylizer | None) -> None:
+    def set_default_data_cell_stylizer(
+        self, stylizer: DefaultCellStylizer | None
+    ) -> None:
         self._default_data_cell_stylizer = stylizer
 
     @property
@@ -213,8 +183,7 @@ class RangedWorksheetData(BaseModel):
         """Per-cell stylizer applied to column header cells (or ``None`` to skip)."""
         return self._default_column_cell_stylizer
 
-    @default_column_cell_stylizer.setter
-    def default_column_cell_stylizer(
+    def set_default_column_cell_stylizer(
         self,
         stylizer: DefaultCellStylizer | None,
     ) -> None:
@@ -225,8 +194,7 @@ class RangedWorksheetData(BaseModel):
         """Per-cell stylizer applied to row index cells (or ``None`` to skip)."""
         return self._default_row_index_cell_stylizer
 
-    @default_row_index_cell_stylizer.setter
-    def default_row_index_cell_stylizer(
+    def set_default_row_index_cell_stylizer(
         self,
         stylizer: DefaultCellStylizer | None,
     ) -> None:
@@ -401,8 +369,12 @@ class RangedWorksheetData(BaseModel):
             if region is not None:
                 unmerge_overlapping_cells(ws, region)
 
-        col_spans = self._write_index(ws, effective_data, "col", merge_index=effective_merge)
-        row_spans = self._write_index(ws, effective_data, "row", merge_index=effective_merge)
+        col_spans = self._write_index(
+            ws, effective_data, "col", merge_index=effective_merge
+        )
+        row_spans = self._write_index(
+            ws, effective_data, "row", merge_index=effective_merge
+        )
         if effective_data.data_range is not None:
             self._write_data_values(ws, effective_data.data_range, effective_data.data)
 
@@ -418,8 +390,12 @@ class RangedWorksheetData(BaseModel):
         effective_data = written.effective_data
         data_range = effective_data.data_range
 
-        self._apply_index_stylizer(ws, written.col_spans, self.default_column_cell_stylizer)
-        self._apply_index_stylizer(ws, written.row_spans, self.default_row_index_cell_stylizer)
+        self._apply_index_stylizer(
+            ws, written.col_spans, self.default_column_cell_stylizer
+        )
+        self._apply_index_stylizer(
+            ws, written.row_spans, self.default_row_index_cell_stylizer
+        )
 
         if data_range is not None:
             self._apply_data_stylizer(ws, data_range, self.default_data_cell_stylizer)
@@ -456,7 +432,9 @@ class RangedWorksheetData(BaseModel):
         *,
         merge_index: bool = True,
     ) -> list[Range]:
-        range_ = ranged_data.columns_range if side == "col" else ranged_data.row_index_range
+        range_ = (
+            ranged_data.columns_range if side == "col" else ranged_data.row_index_range
+        )
         index = ranged_data.columns if side == "col" else ranged_data.row_index
         if range_ is None or not index:
             return []

@@ -34,15 +34,6 @@ def resolve_option(
     return default
 
 
-def is_pandas_dataframe(obj: Any) -> bool:
-    """Return True if *obj* is a pandas DataFrame."""
-    return isinstance(obj, pd.DataFrame)
-
-
-def is_polars_dataframe(obj: Any) -> bool:
-    """Return True if *obj* is a polars DataFrame."""
-    return isinstance(obj, pl.DataFrame)
-
 
 def convert_pandas_index(index: Any) -> tuple[RangedDataIndex, ...] | None:
     """Convert a pandas Index or MultiIndex into string/None tuple entries."""
@@ -56,14 +47,6 @@ def convert_pandas_index(index: Any) -> tuple[RangedDataIndex, ...] | None:
     return tuple(None if pd.isna(item) else str(item) for item in index)
 
 
-def is_default_pandas_range_index(index: Any) -> bool:
-    """Return True if *index* is pandas' unnamed default 0-based RangeIndex."""
-    return (
-        isinstance(index, pd.RangeIndex)
-        and index.name is None
-        and index.start == 0
-        and index.step == 1
-    )
 
 
 def get_index_depth(index: tuple[RangedDataIndex, ...] | None) -> int:
