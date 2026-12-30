@@ -53,6 +53,7 @@ class RangedWorksheetData(BaseModel):
 
     Handles coordinate calculation, index writing/merging, cell-level default
     stylizers, and custom worksheet modification callbacks.
+    Row and cols are 1-indexed.
     """
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
