@@ -208,11 +208,11 @@ def test_from_polars_factory() -> None:
 
 def test_coerce_dataframe_via_constructor_still_works() -> None:
     pdf = pd.DataFrame({"A": [1], "B": [2]})
-    rd_none_cols = RangedWorksheetData(
+    rd_none_cols = RangedWorksheetData.from_pandas(
+        pdf,
         start_row=1,
         start_col=1,
-        data=pdf,  # type: ignore[arg-type]
-        columns=None,
+        include_df_columns=False,
     )
     assert rd_none_cols.columns is None
     assert rd_none_cols.columns_range is None

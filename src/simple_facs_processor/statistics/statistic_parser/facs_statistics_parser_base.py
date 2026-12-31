@@ -49,7 +49,7 @@ class FACSStatisticsParserBase(ABC):
             self._raw_data = self.read_raw(self.file_path)
         return self._raw_data
 
-    @abstractmethod
+
     def reconstruct(self) -> ExcelDataSheet:
         ranged_data = RangedWorksheetData(start_col=1, start_row=1, data=self.raw_data)
         ranged_data.set_default_data_cell_stylizer(None)
@@ -69,3 +69,14 @@ class FACSStatisticsParserBase(ABC):
             data = [d.model_dump() for d in self.statistics]
             self._df = pd.DataFrame(data)
         return self._df
+
+    def _compile_view_sheets(self):
+        df = self.statistics_df
+        plate_views = []
+        vertical_view: pd.DataFrame | None = None
+        horizontal_view: pd.DataFrame | None = None
+        df["row"] = df["row"].apply(get_column_letter)
+        for plate, plate_df in df.groupby("row", sort=True):
+            plate_view_df = plate_df.pivot_table(
+                values="data", index="row", columns="col"
+            )

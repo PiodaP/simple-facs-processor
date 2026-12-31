@@ -1,6 +1,6 @@
 import re
 from collections.abc import Callable
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, overload
 
 from simple_facs_processor.utils.unset import UNSET, UnsetType
 
@@ -20,8 +20,8 @@ class AnchorNameWrapper:
     def __init__(
         self,
         title: str,
-        description: str | None,
         str_pattern: str | re.Pattern[str],
+        description: str | None = None,
         canonical_name_builder: Callable[[RegexMatch], str] | None = None,
         canonical_name: str | None = None,
     ):
@@ -96,7 +96,24 @@ class AnchorNameWrapper:
             and self._canonical_name == other._canonical_name
         )
 
-    def match(
+    @overload
+    def match_text(
+        self,
+        text: str,
+        *,
+        remove_strategy: Literal["full_match", "groups"] = "full_match",
+        case_sensitive: bool = False,
+    ) -> MatchResult: ...
+    @overload
+    def match_text(
+        self,
+        text: str,
+        *,
+        remove_strategy: Literal["full_match", "groups"] = "full_match",
+        case_sensitive: bool = False,
+        raise_if_not_found: bool = False,
+    ) -> MatchResult | None: ...
+    def match_text(
         self,
         text: str,
         *,
@@ -104,6 +121,8 @@ class AnchorNameWrapper:
         case_sensitive: bool = False,
         raise_if_not_found: bool = True,
     ) -> MatchResult | None:
+        if not isinstance(text, str):
+            return None
         cache_key = self._build_cache_key(
             text,
             case_sensitive=case_sensitive,
