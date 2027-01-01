@@ -99,7 +99,7 @@ class RangedWorksheetData(BaseModel):
         include_df_row_index: bool = True,
     ) -> RangedWorksheetData:
         """Create a ``RangedWorksheetData`` patch from a pandas DataFrame."""
-        row_index = None if include_df_row_index else convert_pandas_index(df.index)
+        row_index = None if not include_df_row_index else convert_pandas_index(df.index)
         return cls(
             start_row=start_row,
             start_col=start_col,
@@ -155,11 +155,11 @@ class RangedWorksheetData(BaseModel):
         return self
 
     @property
-    def _columns_depth(self) -> int:
+    def columns_depth(self) -> int:
         return 0 if self.write_with_columns is False else get_index_depth(self.columns)
 
     @property
-    def _row_index_depth(self) -> int:
+    def row_index_depth(self) -> int:
         return (
             0 if self.write_with_row_index is False else get_index_depth(self.row_index)
         )
@@ -213,20 +213,20 @@ class RangedWorksheetData(BaseModel):
     @property
     def total_col_length(self) -> int:
         """Total row count occupied, including column header levels."""
-        return self.data_col_length + self._columns_depth
+        return self.data_col_length + self.row_index_depth
 
     @property
     def total_row_length(self) -> int:
         """Total column count occupied, including row index levels."""
-        return self.data_row_length + self._row_index_depth
+        return self.data_row_length + self.columns_depth
 
     @property
-    def data_col_length(self) -> int:
+    def data_row_length(self) -> int:
         """Number of data rows (excluding column headers)."""
         return len(self.data)
 
     @property
-    def data_row_length(self) -> int:
+    def data_col_length(self) -> int:
         """Number of data columns (excluding row index)."""
         if self.data:
             return len(self.data[0])
@@ -264,10 +264,10 @@ class RangedWorksheetData(BaseModel):
         """Worksheet range occupied by column headers, or ``None`` if omitted."""
         if self.write_with_columns is False or not self.columns:
             return None
-        start_col = self.start_col + self._row_index_depth
+        start_col = self.start_col + self.row_index_depth
         return Range(
             start_row=self.start_row,
-            end_row=self.start_row + self._columns_depth - 1,
+            end_row=self.start_row + self.columns_depth - 1,
             start_col=start_col,
             end_col=start_col + len(self.columns) - 1,
         )
@@ -277,12 +277,12 @@ class RangedWorksheetData(BaseModel):
         """Worksheet range occupied by the row index, or ``None`` if omitted."""
         if self.write_with_row_index is False or not self.row_index:
             return None
-        start_row = self.start_row + self._columns_depth
+        start_row = self.start_row + self.columns_depth
         return Range(
             start_row=start_row,
             end_row=start_row + len(self.row_index) - 1,
             start_col=self.start_col,
-            end_col=self.start_col + self._row_index_depth - 1,
+            end_col=self.start_col + self.row_index_depth - 1,
         )
 
     @property
@@ -290,13 +290,13 @@ class RangedWorksheetData(BaseModel):
         """Worksheet range occupied by data cells, or ``None`` if data is empty."""
         if self.data_col_length == 0 or self.data_row_length == 0:
             return None
-        start_row = self.start_row + self._columns_depth
-        start_col = self.start_col + self._row_index_depth
+        start_row = self.start_row + self.columns_depth
+        start_col = self.start_col + self.row_index_depth
         return Range(
             start_row=start_row,
-            end_row=start_row + self.data_col_length - 1,
+            end_row=start_row + self.data_row_length - 1,
             start_col=start_col,
-            end_col=start_col + self.data_row_length - 1,
+            end_col=start_col + self.data_col_length - 1,
         )
 
     def add_modification_func(self, func: CustomWorksheetModificationCallable) -> None:

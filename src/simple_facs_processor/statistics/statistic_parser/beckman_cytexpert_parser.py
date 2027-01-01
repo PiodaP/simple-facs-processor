@@ -21,14 +21,14 @@ class GateChannelStatistics(TypedDict, total=True):
 
 
 class BeckmanCytExpertFACSStatisticsParser(FACSStatisticsParserBase):
-    header_classifier_const = ("Experiment Name:", "实验名称：")
-    column_classifier_const = ("试管名称：", "Tube Name:")
+    header_classifier_const = ("Experiment Name:", "实验名称：")  # noqa: RUF001
+    column_classifier_const = ("试管名称：", "Tube Name:")  # noqa: RUF001
     header_translation: ClassVar[dict[str, str]] = {
         "颗粒数": AllowedStatistics.COUNT,
         "%父群": AllowedStatistics.PERCENT_PARENT,
         "%总数": AllowedStatistics.PERCENT_TOTAL,
         "Events": AllowedStatistics.COUNT,
-        "试管名称：": "Tube Name:",
+        "试管名称：": "Tube Name:",  # noqa: RUF001
     }
     gated_channel_specific_data = AnchorNameWrapper(
         "Gated channel specific data",
@@ -62,7 +62,7 @@ class BeckmanCytExpertFACSStatisticsParser(FACSStatisticsParserBase):
     ) -> bool:
         if file_path.suffix != ".csv":
             return False
-        if len(head_rows) >= 3:
+        if len(head_rows) >= 3:  # noqa: PLR2004
             header_first_value = None if len(head_rows[0]) == 0 else head_rows[0][0]
             column_first_value = None if len(head_rows[2]) == 0 else head_rows[2][0]
             if (
@@ -75,7 +75,13 @@ class BeckmanCytExpertFACSStatisticsParser(FACSStatisticsParserBase):
     def read_raw(self, path: Path) -> list[tuple[Any, ...]]:
         with path.open("r") as f:
             reader = csv.reader(f.readlines())
-            return [tuple(x) for x in reader]
+            lines = [tuple(x) for x in reader]
+        total_len = len(lines[3])
+        first_line_padding = [None] * (total_len - len(lines[0]))
+        second_line = [None] * total_len
+        first_line = (*lines[0], *first_line_padding)
+        lines = [first_line, tuple(second_line), *lines[2:]]
+        return lines
 
     def parse(
         self,
@@ -125,7 +131,7 @@ class BeckmanCytExpertFACSStatisticsParser(FACSStatisticsParserBase):
         col = cast("str", col)
         this_col = col
         for ori, translate in self.header_translation.items():
-            this_col.replace(ori, translate)
+            this_col = this_col.replace(ori, translate)
         return this_col
 
     def _parse_gate_channel_statistics(self, col: str) -> GateChannelStatistics | None:
